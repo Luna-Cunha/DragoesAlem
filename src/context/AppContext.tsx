@@ -10,7 +10,14 @@ import {
   saveCompendium,
 } from '../services/storage';
 import { rollD20Check, rollDiceExpression } from '../engine/dice';
+import { buildWeaponMasteryReference, getWeaponMasteryCatalog } from '../engine/rules';
 import { formatSpellMetadata } from '../services/spellFormatting';
+
+export interface WeaponMasteryDrawerItem {
+  name: string;
+  entries: EntryNode[];
+  weapons: string[];
+}
 
 export interface DrawerData {
   title: string;
@@ -21,6 +28,8 @@ export interface DrawerData {
   metaRows?: { label: string; value: string }[];
   entries?: EntryNode[];
   entriesHigherLevel?: EntryNode[];
+  masteryProperties?: WeaponMasteryDrawerItem[];
+  masteryWeapons?: string[];
 }
 
 interface AppContextValue {
@@ -275,7 +284,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (kind === 'variantrule') {
-        const vr = matchSrc(compendium.variantRules) || matchSrc(compendium.itemMasteries);
+        if (
+          nLower === 'weapon mastery' ||
+          nLower === 'mastery' ||
+          nLower.includes('mastery propert')
+        ) {
+          const ref = buildWeaponMasteryReference(compendium);
+          openDrawer(ref);
+          return;
+        }
+        const vr = matchSrc(compendium.variantRules) || matchSrc(getWeaponMasteryCatalog(compendium));
         if (vr) {
           openDrawer({
             title: vr.name,
@@ -288,6 +306,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (kind === 'itemMastery' || kind === 'itemmastery') {
+        const masteries = getWeaponMasteryCatalog(compendium);
+        const matched = matchSrc(masteries);
+        const ref = buildWeaponMasteryReference(compendium);
+        if (matched) {
+          const matchedProp = ref.masteryProperties.find(
+            (m) => m.name.toLowerCase() === matched.name.toLowerCase(),
+          );
+          openDrawer({
+            title: matched.name,
+            subtitle: 'Weapon Mastery Property',
+            source: matched.source,
+            page: matched.page,
+            entries: matched.entries,
+            masteryWeapons: matchedProp?.weapons || [],
+          });
+          return;
+        }
+        openDrawer(ref);
+        return;
+      }
+
       if (kind === 'optfeature') {
         const of = matchSrc(compendium.optionalFeatures);
         if (of) {
@@ -297,6 +337,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             source: of.source,
             page: of.page,
             entries: of.entries,
+          });
+          return;
+        }
+      }
+
+      if (kind === 'race') {
+        const rc = matchSrc(compendium.races);
+        if (rc) {
+          openDrawer({
+            title: rc.name,
+            subtitle: 'Species',
+            source: rc.source,
+            page: rc.page,
+            entries: rc.entries,
+          });
+          return;
+        }
+      }
+
+      if (kind === 'background') {
+        const bg = matchSrc(compendium.backgrounds);
+        if (bg) {
+          openDrawer({
+            title: bg.name,
+            subtitle: 'Background',
+            source: bg.source,
+            page: bg.page,
+            entries: bg.entries,
+          });
+          return;
+        }
+      }
+
+      if (kind === 'class') {
+        const cl = matchSrc(compendium.classes);
+        if (cl) {
+          openDrawer({
+            title: cl.name,
+            subtitle: `Class (d${cl.hd?.faces || 8})`,
+            source: cl.source,
+            page: cl.page,
+            entries: [`Primary saves: ${(cl.proficiency || []).map((p) => p.toUpperCase()).join(', ') || 'None'}.`],
           });
         }
       }

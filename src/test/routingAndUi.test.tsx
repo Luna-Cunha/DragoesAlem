@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
 import type { CompiledCompendium } from '../types/5etools';
 import type { Character } from '../types/character';
@@ -53,11 +53,22 @@ const MOCK_FILES: Record<string, unknown> = {
           weapons: ['simple', 'martial'],
           armor: ['light', 'medium', 'heavy', 'shield'],
         },
-        classFeatures: ['Second Wind|Fighter|XPHB|1', 'Action Surge|Fighter|XPHB|2'],
+        classFeatures: ['Weapon Mastery|Fighter|XPHB|1', 'Second Wind|Fighter|XPHB|1', 'Action Surge|Fighter|XPHB|2'],
+        itemMasteriesProgression: [3],
       },
     ],
     subclass: [],
     classFeature: [
+      {
+        name: 'Weapon Mastery',
+        source: 'XPHB',
+        className: 'Fighter',
+        classSource: 'XPHB',
+        level: 1,
+        entries: [
+          'Your training with weapons allows you to use the {@variantrule weapon mastery properties|XPHB|mastery properties} of three kinds of Simple or Martial weapons of your choice.',
+        ],
+      },
       {
         name: 'Second Wind',
         source: 'XPHB',
@@ -482,6 +493,29 @@ const MOCK_FILES: Record<string, unknown> = {
         dmg1: '1d8',
         dmgType: 'S',
         weight: 3,
+        mastery: ['Sap|XPHB'],
+      },
+      {
+        name: 'Battleaxe',
+        source: 'XPHB',
+        type: 'M|XPHB',
+        weapon: true,
+        weaponCategory: 'martial',
+        dmg1: '1d8',
+        dmgType: 'S',
+        weight: 4,
+        mastery: ['Topple|XPHB'],
+      },
+      {
+        name: 'Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XDMG',
+        weapon: true,
+        weaponCategory: 'martial',
+        dmg1: '2d6',
+        dmgType: 'P',
+        weight: 3,
+        mastery: ['Vex|XPHB'],
       },
       {
         name: 'Spear',
@@ -576,6 +610,49 @@ const MOCK_FILES: Record<string, unknown> = {
         reqAttune: true,
         bonusAc: '+1',
         bonusSavingThrow: '+1',
+      },
+      {
+        name: 'Berserker Battleaxe',
+        source: 'XDMG',
+        type: 'M|XPHB',
+        baseItem: 'Battleaxe|XPHB',
+        rarity: 'rare',
+        reqAttune: true,
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Topple|XPHB'],
+      },
+      {
+        name: '+1 Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XDMG',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'uncommon',
+        bonusWeapon: '+1',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+      {
+        name: '+2 Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XDMG',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'rare',
+        bonusWeapon: '+2',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+      {
+        name: 'Adamantine Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XDMG',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'uncommon',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
       },
     ],
     itemGroup: [],
@@ -706,6 +783,47 @@ describe('Full App Journey: Startup Import -> Builder -> Sheet Visualizer', () =
     expect(await screen.findByText(/Available at Higher Levels/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Core Fighter Traits/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Fighter Skill Proficiency 1/i)).toBeInTheDocument();
+
+    // Weapon Mastery starts open with choices & excludes weapon variations (+1/+2/Adamantine/Berserker)
+    const masterySelect1 = screen.getByLabelText(/Weapon Mastery 1/i) as HTMLSelectElement;
+    const masteryOptTexts = Array.from(masterySelect1.options).map((o) => o.text);
+    expect(masteryOptTexts).toContain('Battleaxe (Topple)');
+    expect(masteryOptTexts).toContain('Semiautomatic Pistol (Vex)');
+    expect(masteryOptTexts).not.toContain('Berserker Battleaxe (Topple)');
+    expect(masteryOptTexts).not.toContain('+1 Semiautomatic Pistol (Vex)');
+    expect(masteryOptTexts).not.toContain('+2 Semiautomatic Pistol (Vex)');
+    expect(masteryOptTexts).not.toContain('Adamantine Semiautomatic Pistol (Vex)');
+
+    // Clicking "mastery properties" opens reference modal with collapsible boxes starting open & expandable weapons list
+    const masteryRefLink = screen.getByRole('button', { name: /^mastery properties$/i });
+    fireEvent.click(masteryRefLink);
+    const masteryDialog = await screen.findByRole('dialog', { name: /Weapon Mastery Properties/i });
+    expect(masteryDialog).toBeInTheDocument();
+    expect(masteryDialog).toHaveTextContent(/Each weapon has a mastery property/i);
+    expect(masteryDialog).not.toHaveTextContent(/Weapons:/i);
+
+    const cleaveToggle = within(masteryDialog).getByRole('button', { name: /^Cleave$/i });
+    expect(cleaveToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(masteryDialog).getByRole('button', { name: /^Vex$/i })).toHaveAttribute('aria-expanded', 'true');
+
+    // Weapons stay collapsed until "Show Weapons" is expanded, and show only deduplicated base weapons
+    expect(within(masteryDialog).queryByText('Semiautomatic Pistol')).not.toBeInTheDocument();
+    const showWeaponBtns = within(masteryDialog).getAllByRole('button', { name: /Show Weapons \(1\)/i });
+    expect(showWeaponBtns).toHaveLength(3); // Sap (Longsword), Topple (Battleaxe), Vex (Semiautomatic Pistol)
+    for (const btn of showWeaponBtns) {
+      fireEvent.click(btn);
+    }
+    expect(within(masteryDialog).getByText('Longsword')).toBeInTheDocument();
+    expect(within(masteryDialog).getByText('Battleaxe')).toBeInTheDocument();
+    expect(within(masteryDialog).getByText('Semiautomatic Pistol')).toBeInTheDocument();
+    expect(masteryDialog).not.toHaveTextContent(/Berserker Battleaxe/i);
+    expect(masteryDialog).not.toHaveTextContent(/\+1 Semiautomatic Pistol/i);
+    expect(masteryDialog).not.toHaveTextContent(/Adamantine Semiautomatic Pistol/i);
+
+    // Collapsing a property box hides its description
+    fireEvent.click(cleaveToggle);
+    expect(cleaveToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /Close detail drawer/i }));
 
     // Remove Class returns to starting class list, then re-choose Fighter
     fireEvent.click(screen.getByRole('button', { name: /Remove Class/i }));

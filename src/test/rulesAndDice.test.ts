@@ -6,6 +6,7 @@ import { roll4d6DropLowest, rollDiceExpression } from '../engine/dice';
 import { parseFiveToolsText } from '../services/fiveToolsText';
 import { fillDnd2024PdfSheet } from '../services/pdfSheetExporter';
 import {
+  buildWeaponMasteryReference,
   calculatePointBuySpent,
   computeCharacter,
   createBlankCharacter,
@@ -16,6 +17,7 @@ import {
   getCharacterKnownProficiencies,
   getClassExpertiseTiers,
   getExistingProficienciesExcludingRaceChoices,
+  getMasterableBaseWeapons,
   getOptionalFeatureCantripConfig,
   groupBySourceCategory,
   isOptionalFeatureEligible,
@@ -1076,5 +1078,87 @@ describe('Character Rules & Math Engine', () => {
       { featureName: 'Deft Explorer', unlockLevel: 2, count: 1, offset: 0 },
       { featureName: 'Expertise', unlockLevel: 9, count: 2, offset: 1 },
     ]);
+  });
+
+  it('builds Weapon Mastery Properties reference with clean descriptions and deduplicates weapon variations', () => {
+    const comp = createMockCompendium();
+    comp.items.push(
+      {
+        name: 'Battleaxe',
+        source: 'XPHB',
+        type: 'M|XPHB',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Topple|XPHB'],
+      },
+      {
+        name: 'Berserker Battleaxe',
+        source: 'XDMG',
+        type: 'M|XPHB',
+        baseItem: 'Battleaxe|XPHB',
+        rarity: 'rare',
+        reqAttune: true,
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Topple|XPHB'],
+      },
+      {
+        name: 'Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XPHB',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+      {
+        name: '+1 Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XPHB',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'uncommon',
+        bonusWeapon: '+1',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+      {
+        name: '+2 Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XPHB',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'rare',
+        bonusWeapon: '+2',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+      {
+        name: 'Adamantine Semiautomatic Pistol',
+        source: 'XDMG',
+        type: 'R|XPHB',
+        baseItem: 'Semiautomatic Pistol|XDMG',
+        rarity: 'uncommon',
+        weapon: true,
+        weaponCategory: 'martial',
+        mastery: ['Vex|XPHB'],
+      },
+    );
+
+    // Base weapons list excludes all magic/material variations
+    const baseWeaponNames = getMasterableBaseWeapons(comp).map((w) => w.name);
+    expect(baseWeaponNames).toEqual(['Battleaxe', 'Longsword', 'Semiautomatic Pistol']);
+
+    const ref = buildWeaponMasteryReference(comp);
+    expect(ref.title).toBe('Weapon Mastery Properties');
+    expect(JSON.stringify(ref.entries)).toContain('Each weapon has a mastery property');
+
+    const byName = new Map(ref.masteryProperties.map((p) => [p.name, p]));
+    expect([...byName.keys()]).toEqual(['Cleave', 'Graze', 'Nick', 'Push', 'Sap', 'Slow', 'Topple', 'Vex']);
+    for (const p of ref.masteryProperties) {
+      expect(JSON.stringify(p.entries)).not.toContain('Weapons:');
+    }
+    expect(byName.get('Sap')?.weapons).toEqual(['Longsword']);
+    expect(byName.get('Topple')?.weapons).toEqual(['Battleaxe']);
+    expect(byName.get('Vex')?.weapons).toEqual(['Semiautomatic Pistol']);
   });
 });

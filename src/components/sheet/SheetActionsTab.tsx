@@ -139,7 +139,7 @@ export function SheetActionsTab({
   computed: ComputedCharacter;
   onChange: (updater: (prev: Character) => Character) => void;
 }) {
-  const { compendium, rollD20, rollExpression, openDrawer } = useApp();
+  const { compendium, rollD20, rollExpression, openDrawer, openReferenceByTag } = useApp();
   const [filter, setFilter] = useState<ActionSubFilter>('all');
 
   if (!compendium) return null;
@@ -304,8 +304,20 @@ export function SheetActionsTab({
                         )}
                       </div>
 
-                      <div className="hidden sm:block text-[10px] text-[#9ca3af] truncate">
-                        {[...atk.properties, ...(atk.mastery || []).map((m) => `Mastery: ${m}`)].join(', ')}
+                      <div className="hidden sm:flex flex-wrap items-center gap-x-1 text-[10px] text-[#9ca3af]">
+                        {atk.properties.length > 0 && <span>{atk.properties.join(', ')}</span>}
+                        {(atk.mastery || []).map((m, mIdx) => (
+                          <span key={m} className="inline-flex items-center">
+                            {(atk.properties.length > 0 || mIdx > 0) && <span className="mr-1">,</span>}
+                            <button
+                              type="button"
+                              onClick={() => openReferenceByTag('itemMastery', m)}
+                              className="underline decoration-dotted underline-offset-2 text-[#d48a8e] hover:text-white cursor-pointer"
+                            >
+                              Mastery: {m}
+                            </button>
+                          </span>
+                        ))}
                       </div>
                     </div>
                   ))}

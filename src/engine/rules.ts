@@ -468,6 +468,214 @@ export function findOptionalFeature(compendium: CompiledCompendium, key: string)
   return compendium.optionalFeatures.find((o) => o.name.toLowerCase() === name.toLowerCase());
 }
 
+const DEFAULT_WEAPON_MASTERY_PROPERTIES: { name: string; source: string; page: number; entries: EntryNode[] }[] = [
+  {
+    name: 'Cleave',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      "If you hit a creature with a melee attack roll using this weapon, you can make a melee attack roll with the weapon against a second creature within 5 feet of the first that is also within your reach. On a hit, the second creature takes the weapon's damage, but don't add your ability modifier to that damage unless that modifier is negative. You can make this extra attack only once per turn.",
+    ],
+  },
+  {
+    name: 'Graze',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'If your attack roll with this weapon misses a creature, you can deal damage to that creature equal to the ability modifier you used to make the attack roll. This damage is the same type dealt by the weapon, and the damage can be increased only by increasing the ability modifier.',
+    ],
+  },
+  {
+    name: 'Nick',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'When you make the extra attack of the Light property, you can make it as part of the {@action Attack|XPHB} action instead of as a {@variantrule Bonus Action|XPHB}. You can make this extra attack only once per turn.',
+    ],
+  },
+  {
+    name: 'Push',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'If you hit a creature with this weapon, you can push the creature up to 10 feet straight away from yourself if it is Large or smaller.',
+    ],
+  },
+  {
+    name: 'Sap',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'If you hit a creature with this weapon, that creature has {@variantrule Disadvantage|XPHB} on its next attack roll before the start of your next turn.',
+    ],
+  },
+  {
+    name: 'Slow',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      "If you hit a creature with this weapon and deal damage to it, you can reduce its {@variantrule Speed|XPHB} by 10 feet until the start of your next turn. If the creature is hit more than once by weapons that have this property, the {@variantrule Speed|XPHB} reduction doesn't exceed 10 feet.",
+    ],
+  },
+  {
+    name: 'Topple',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'If you hit a creature with this weapon, you can force the creature to make a Constitution saving throw ({@dc 8} plus the ability modifier used to make the attack roll and your {@variantrule Proficiency|XPHB|Proficiency Bonus}). On a failed save, the creature has the {@condition Prone|XPHB} condition.',
+    ],
+  },
+  {
+    name: 'Vex',
+    source: 'XPHB',
+    page: 214,
+    entries: [
+      'If you hit a creature with this weapon and deal damage to the creature, you have {@variantrule Advantage|XPHB} on your next attack roll against that creature before the end of your next turn.',
+    ],
+  },
+];
+
+export function getWeaponMasteryCatalog(compendium: CompiledCompendium) {
+  const sourceList =
+    compendium.itemMasteries && compendium.itemMasteries.length > 0
+      ? compendium.itemMasteries
+      : DEFAULT_WEAPON_MASTERY_PROPERTIES;
+
+  const byName = new Map<string, { name: string; source?: string; page?: number; entries: EntryNode[] }>();
+  for (const m of sourceList) {
+    const key = m.name.toLowerCase();
+    const prev = byName.get(key);
+    if (!prev || (m.source === 'XPHB' && prev.source !== 'XPHB')) {
+      byName.set(key, {
+        name: m.name,
+        source: m.source || 'XPHB',
+        page: m.page,
+        entries: m.entries || [],
+      });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const VARIANT_WEAPON_PREFIX_RE =
+  /^(?:\+\d+|Adamantine|Silvered|Mithral|Cold Iron|Masterwork|Vicious|Moon-Touched|Berserker)\s+(.+)$/i;
+
+function hasStructuralWeaponVariantFlags(item: Item5e): boolean {
+  if (item.baseItem) return true;
+  if (item.rarity && item.rarity.toLowerCase() !== 'none') return true;
+  if (
+    item.reqAttune ||
+    item.wondrous ||
+    item.bonusWeapon ||
+    item.bonusWeaponAttack ||
+    item.bonusWeaponDamage ||
+    item.charges ||
+    item.recharge
+  ) {
+    return true;
+  }
+  return /^\+\d+\s+/i.test(item.name);
+}
+
+/** Returns true when an item represents a magic/material variation of a base weapon rather than a base weapon itself. */
+export function isWeaponVariation(item: Item5e, baseWeaponNames?: Set<string>): boolean {
+  if (hasStructuralWeaponVariantFlags(item)) return true;
+  const match = item.name.match(VARIANT_WEAPON_PREFIX_RE);
+  if (match) {
+    const stripped = match[1].trim().toLowerCase();
+    if (!baseWeaponNames || baseWeaponNames.has(stripped)) return true;
+  }
+  return false;
+}
+
+/** Returns deduplicated base weapons that have a Weapon Mastery property, excluding magic/material variations. */
+export function getMasterableBaseWeapons(
+  compendium: CompiledCompendium,
+  filter?: (item: Item5e) => boolean,
+  preferSource?: (candidate: Item5e, existing: Item5e) => boolean,
+): Item5e[] {
+  const items = compendium.items || [];
+  const baseWeaponNames = new Set<string>();
+  for (const it of items) {
+    if (!it.weapon || !it.mastery?.length) continue;
+    if (!hasStructuralWeaponVariantFlags(it)) {
+      baseWeaponNames.add(it.name.trim().toLowerCase());
+    }
+  }
+
+  const byName = new Map<string, Item5e>();
+  for (const it of items) {
+    if (!it.weapon || !it.mastery?.length) continue;
+    if (isWeaponVariation(it, baseWeaponNames)) continue;
+    if (filter && !filter(it)) continue;
+
+    const key = it.name.trim().toLowerCase();
+    const prev = byName.get(key);
+    if (!prev) {
+      byName.set(key, it);
+      continue;
+    }
+
+    if (preferSource) {
+      if (preferSource(it, prev)) byName.set(key, it);
+      continue;
+    }
+
+    const itIsUa = it.source?.toUpperCase().startsWith('UA') ?? false;
+    const prevIsUa = prev.source?.toUpperCase().startsWith('UA') ?? false;
+    const itIs2024 = it.source === 'XPHB' || it.source === 'XDMG' || it.edition === 'one';
+    const prevIs2024 = prev.source === 'XPHB' || prev.source === 'XDMG' || prev.edition === 'one';
+    if ((!itIsUa && prevIsUa) || (itIsUa === prevIsUa && itIs2024 && !prevIs2024)) {
+      byName.set(key, it);
+    }
+  }
+
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function buildWeaponMasteryReference(compendium: CompiledCompendium): {
+  title: string;
+  subtitle: string;
+  source: string;
+  page?: number;
+  entries: EntryNode[];
+  masteryProperties: {
+    name: string;
+    entries: EntryNode[];
+    weapons: string[];
+  }[];
+} {
+  const masteries = getWeaponMasteryCatalog(compendium);
+  const weaponsByMastery = new Map<string, Set<string>>();
+
+  for (const item of getMasterableBaseWeapons(compendium)) {
+    for (const rawM of item.mastery || []) {
+      const mName = splitEntityKey(rawM).name.toLowerCase();
+      if (!mName) continue;
+      if (!weaponsByMastery.has(mName)) weaponsByMastery.set(mName, new Set());
+      weaponsByMastery.get(mName)!.add(item.name);
+    }
+  }
+
+  const masteryProperties = masteries.map((m) => ({
+    name: m.name,
+    entries: m.entries || [],
+    weapons: [...(weaponsByMastery.get(m.name.toLowerCase()) || [])].sort((a, b) => a.localeCompare(b)),
+  }));
+
+  const first = masteries[0];
+  return {
+    title: 'Weapon Mastery Properties',
+    subtitle: 'Weapon Rule Reference',
+    source: first?.source || 'XPHB',
+    page: first?.page ?? 214,
+    entries: [
+      'Each weapon has a mastery property, which is usable only by a character who has a feature—such as Weapon Mastery—that unlocks the property for the character.',
+    ],
+    masteryProperties,
+  };
+}
+
 export function isOptionalFeatureRepeatable(opt: OptionalFeature5e): boolean {
   if ((opt as unknown as { repeatable?: boolean }).repeatable) return true;
   const walk = (nodes: unknown[]): boolean => {

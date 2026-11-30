@@ -1,6 +1,48 @@
-import { X, BookOpen } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useState } from 'react';
+import { BookOpen, ChevronRight, X } from 'lucide-react';
+import { useApp, type WeaponMasteryDrawerItem } from '../context/AppContext';
+import { CollapsibleBox } from './CollapsibleBox';
 import { RichEntries } from './RichEntries';
+
+function MasteryWeaponsToggle({ weapons }: { weapons: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!weapons || weapons.length === 0) return null;
+
+  return (
+    <div className="pt-0.5">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ddb-link)] hover:underline cursor-pointer"
+      >
+        <ChevronRight
+          className={`w-3.5 h-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`}
+        />
+        <span>{expanded ? 'Hide Weapons' : `Show Weapons (${weapons.length})`}</span>
+      </button>
+      {expanded && (
+        <p className="mt-1.5 pl-4 text-xs text-[var(--text-secondary)] leading-relaxed">
+          {weapons.join(', ')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MasteryPropertyBox({ prop }: { prop: WeaponMasteryDrawerItem }) {
+  return (
+    <CollapsibleBox
+      title={prop.name}
+      accent="muted"
+      defaultOpen={true}
+      bodyClassName="p-3 border-t border-[var(--border-color)] bg-[var(--bg-card)] space-y-2"
+    >
+      <RichEntries entries={prop.entries} contextTitle={prop.name} />
+      <MasteryWeaponsToggle weapons={prop.weapons} />
+    </CollapsibleBox>
+  );
+}
 
 export function ReferenceDrawer() {
   const { drawer, closeDrawer } = useApp();
@@ -8,7 +50,12 @@ export function ReferenceDrawer() {
   if (!drawer) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end no-print">
+    <div
+      className="fixed inset-0 z-50 flex justify-end no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={drawer.title}
+    >
       <div
         className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
         onClick={closeDrawer}
@@ -63,6 +110,18 @@ export function ReferenceDrawer() {
 
           {drawer.entries && drawer.entries.length > 0 && (
             <RichEntries entries={drawer.entries} contextTitle={drawer.title} />
+          )}
+
+          {drawer.masteryWeapons && drawer.masteryWeapons.length > 0 && (
+            <MasteryWeaponsToggle key={`${drawer.title}-weapons`} weapons={drawer.masteryWeapons} />
+          )}
+
+          {drawer.masteryProperties && drawer.masteryProperties.length > 0 && (
+            <div className="space-y-2.5">
+              {drawer.masteryProperties.map((prop) => (
+                <MasteryPropertyBox key={`${drawer.title}-${prop.name}`} prop={prop} />
+              ))}
+            </div>
           )}
 
           {drawer.entriesHigherLevel && drawer.entriesHigherLevel.length > 0 && (

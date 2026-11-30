@@ -90,6 +90,7 @@ export function parseFiveToolsText(input: string): ParsedTextSegment[] {
       case 'sense':
       case 'action':
       case 'variantrule':
+      case 'itemMastery':
       case 'optfeature':
       case 'race':
       case 'background':

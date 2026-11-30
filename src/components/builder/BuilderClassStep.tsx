@@ -20,8 +20,10 @@ import {
   getClassAsiLevels,
   getClassExpertiseTiers,
   getClassPreparedSpellLimit,
+  getMasterableBaseWeapons,
   getOptionalFeatureCantripConfig,
   getProgressionCount,
+  getWeaponMasteryCatalog,
   isCoreSource,
   isLessonsOfFirstOnes,
   isSourceAllowed,
@@ -136,7 +138,7 @@ export function BuilderClassStep({
   character: Character;
   onChange: (updater: (prev: Character) => Character) => void;
 }) {
-  const { compendium, openDrawer } = useApp();
+  const { compendium, openDrawer, openReferenceByTag } = useApp();
   const [classSearch, setClassSearch] = useState('');
   const [showAddBrowser, setShowAddBrowser] = useState(false);
   const [previewClass, setPreviewClass] = useState<Class5e | null>(null);
@@ -196,19 +198,21 @@ export function BuilderClassStep({
 
   const masterableWeapons = useMemo(() => {
     if (!compendium) return [];
-    const map = new Map<string, (typeof compendium.items)[number]>();
-    for (const it of compendium.items) {
-      if (!it.weapon || !it.mastery?.length) continue;
-      if (!isSourceAllowed(it.source, character.preferences.enabledSources, character.preferences.ruleset, it.edition)) {
-        continue;
-      }
-      const k = it.name.toLowerCase();
-      const prev = map.get(k);
-      if (!prev || (character.preferences.ruleset === '2024' && it.source === 'XPHB' && prev.source !== 'XPHB')) {
-        map.set(k, it);
-      }
-    }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return getMasterableBaseWeapons(
+      compendium,
+      (it) =>
+        isSourceAllowed(
+          it.source,
+          character.preferences.enabledSources,
+          character.preferences.ruleset,
+          it.edition,
+        ),
+      (it, prev) =>
+        character.preferences.ruleset === '2024' &&
+        (it.source === 'XPHB' || it.source === 'XDMG') &&
+        prev.source !== 'XPHB' &&
+        prev.source !== 'XDMG',
+    );
   }, [compendium, character.preferences]);
 
   if (!compendium) return null;
@@ -1168,6 +1172,15 @@ export function BuilderClassStep({
                       {/* Weapon Mastery Dropdowns + Mastery Descriptions */}
                       {isWeaponMastery && (
                         <div className="space-y-2.5 pt-1">
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => openReferenceByTag('variantrule', 'weapon mastery properties', 'XPHB')}
+                              className="text-xs font-semibold text-[#e40712] hover:underline cursor-pointer"
+                            >
+                              View All Mastery Properties
+                            </button>
+                          </div>
                           {Array.from({ length: weaponMasteryCount }, (_, slotIdx) => {
                             const currentVal = sel.chosenWeaponMasteries[slotIdx] || '';
                             const usedElsewhere = new Set(
@@ -1176,7 +1189,7 @@ export function BuilderClassStep({
                             const weaponObj = currentVal ? findItem(compendium, currentVal) : undefined;
                             const masteryName = weaponObj?.mastery?.[0] ? splitEntityKey(weaponObj.mastery[0]).name : '';
                             const masteryObj = masteryName
-                              ? compendium.itemMasteries.find((m) => m.name.toLowerCase() === masteryName.toLowerCase())
+                              ? getWeaponMasteryCatalog(compendium).find((m) => m.name.toLowerCase() === masteryName.toLowerCase())
                               : undefined;
                             return (
                               <div key={slotIdx} className="space-y-1.5">
